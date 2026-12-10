@@ -406,9 +406,9 @@ function TopicPage({ topicId, onHome }) {
     e.preventDefault()
     const b = body.trim()
     if (!b) { setFormError('Please write an explanation.'); return }
-    if (b.length < 10) { setFormError('Please add a bit more detail so it really helps.'); return }
+    if (b.length < 10) { setFormError('Please write at least 10 characters so your explanation really helps.'); return }
     const link = meetLink.trim()
-    if (link && !isValidMeetLink(link)) { setFormError('The Google Meet link doesn\'t look like a valid URL.'); return }
+    if (link && !isValidMeetLink(link)) { setFormError('Please use a Google Meet link that starts with https://meet.google.com/ (for example, https://meet.google.com/abc-defg-hij).'); return }
     setBusy(true)
     setFormError('')
     setFormOk('')

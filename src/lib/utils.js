@@ -35,7 +35,7 @@ export function isValidMeetLink(value) {
   if (!value) return true
   try {
     const url = new URL(normalizeMeetLink(value))
-    return url.protocol === 'http:' || url.protocol === 'https:'
+    return url.protocol === 'https:' && url.hostname === 'meet.google.com' && url.pathname !== '/'
   } catch {
     return false
   }
