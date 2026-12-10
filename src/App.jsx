@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, supabaseConfigError } from './lib/supabase'
-import { getBrowserId, formatTime, normalizeMeetLink, isValidMeetLink } from './lib/utils'
+import { getBrowserId, formatTime, normalizeMeetLink, isValidMeetLink, getTopicUrl, copyText } from './lib/utils'
 import './App.css'
 
 const BROWSER_ID = getBrowserId()
@@ -143,6 +143,21 @@ function TopicForm({ onCreated }) {
 }
 
 function TopicCard({ topic, meTooCount, hasMeToo, onMeToo, busy }) {
+  const [copied, setCopied] = useState(false)
+  const copiedTimer = useRef(null)
+
+  useEffect(() => {
+    return () => clearTimeout(copiedTimer.current)
+  }, [])
+
+  async function handleShare() {
+    const didCopy = await copyText(getTopicUrl(topic.id))
+    if (!didCopy) return
+    setCopied(true)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopied(false), 2000)
+  }
+
   return (
     <article className="card topic-card">
       <a className="topic-link" href={`#/topic/${encodeURIComponent(topic.id)}`}>
@@ -176,6 +191,25 @@ function TopicCard({ topic, meTooCount, hasMeToo, onMeToo, busy }) {
           Explain it
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </a>
+        <button
+          type="button"
+          className={`btn ghost share ${copied ? 'copied' : ''}`}
+          onClick={handleShare}
+          aria-label={copied ? 'Link copied' : `Copy link to ${topic.title}`}
+          title={copied ? 'Link copied' : 'Copy link to this topic'}
+        >
+          {copied ? (
+            <>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              Link copied
+            </>
+          ) : (
+            <>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Share
+            </>
+          )}
+        </button>
       </div>
     </article>
   )
@@ -189,6 +223,9 @@ function Home() {
   const [loadError, setLoadError] = useState('')
   const [pendingMeToo, setPendingMeToo] = useState(null)
   const [banner, setBanner] = useState('')
+  const [answered, setAnswered] = useState(() => new Set())
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
 
   async function loadTopics() {
     setLoadError('')
@@ -205,15 +242,22 @@ function Home() {
     setTopics(data || [])
     setLoading(false)
     const ids = (data || []).map((t) => t.id)
-    if (ids.length === 0) { setCounts({}); return }
-    const { data: rows, error: cErr } = await supabase
-      .from('topic_me_toos')
-      .select('topic_id')
-      .in('topic_id', ids)
-    if (!cErr && rows) {
+    if (ids.length === 0) {
+      setCounts({})
+      setAnswered(new Set())
+      return
+    }
+    const [meTooRes, explanationRes] = await Promise.all([
+      supabase.from('topic_me_toos').select('topic_id').in('topic_id', ids),
+      supabase.from('explanations').select('topic_id').in('topic_id', ids),
+    ])
+    if (!meTooRes.error && meTooRes.data) {
       const map = {}
-      for (const r of rows) map[r.topic_id] = (map[r.topic_id] || 0) + 1
+      for (const r of meTooRes.data) map[r.topic_id] = (map[r.topic_id] || 0) + 1
       setCounts(map)
+    }
+    if (!explanationRes.error && explanationRes.data) {
+      setAnswered(new Set(explanationRes.data.map((r) => r.topic_id)))
     }
   }
 
@@ -221,7 +265,7 @@ function Home() {
     loadTopics()
   }, [])
 
-  // Realtime: new topics and new me-toos
+  // Realtime: new topics, me-toos, and explanations (for the Needs help filter)
   useEffect(() => {
     const channel = supabase
       .channel('home-realtime')
@@ -232,6 +276,15 @@ function Home() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'topic_me_toos' }, (payload) => {
         const topicId = payload.new.topic_id
         setCounts((prev) => ({ ...prev, [topicId]: (prev[topicId] || 0) + 1 }))
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'explanations' }, (payload) => {
+        const topicId = payload.new.topic_id
+        setAnswered((prev) => {
+          if (prev.has(topicId)) return prev
+          const next = new Set(prev)
+          next.add(topicId)
+          return next
+        })
       })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
@@ -273,6 +326,17 @@ function Home() {
     })
   }, [topics, counts])
 
+  const visibleTopics = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return sorted.filter((t) => {
+      if (filter === 'needs-help' && answered.has(t.id)) return false
+      if (!q) return true
+      return [t.title, t.details, t.author_name].some((value) =>
+        (value || '').toLowerCase().includes(q)
+      )
+    })
+  }, [sorted, query, filter, answered])
+
   return (
     <main className="page">
       <div className="shell">
@@ -290,7 +354,44 @@ function Home() {
               <p className="eyebrow">The feed</p>
               <h2 id="feed-heading">Topics people want explained</h2>
             </div>
-            <p className="muted small">{topics.length} topic{topics.length === 1 ? '' : 's'}</p>
+            <p className="muted small">
+              {visibleTopics.length === topics.length
+                ? `${topics.length} topic${topics.length === 1 ? '' : 's'}`
+                : `${visibleTopics.length} of ${topics.length} topics`}
+            </p>
+          </div>
+
+          <div className="feed-tools">
+            <div className="search-box">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input
+                type="search"
+                placeholder="Search topics..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search topics"
+                autoComplete="off"
+                enterKeyHint="search"
+              />
+            </div>
+            <div className="filter-tabs" role="group" aria-label="Filter topics">
+              <button
+                type="button"
+                className={`filter-tab ${filter === 'all' ? 'active' : ''}`}
+                onClick={() => setFilter('all')}
+                aria-pressed={filter === 'all'}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`filter-tab ${filter === 'needs-help' ? 'active' : ''}`}
+                onClick={() => setFilter('needs-help')}
+                aria-pressed={filter === 'needs-help'}
+              >
+                Needs help
+              </button>
+            </div>
           </div>
 
           {loading && <div className="card empty">Loading topics…</div>}
@@ -306,9 +407,26 @@ function Home() {
               <p className="muted">Be the first to ask — someone out there knows the answer.</p>
             </div>
           )}
+          {!loading && !loadError && sorted.length > 0 && visibleTopics.length === 0 && (
+            <div className="card empty">
+              <p className="empty-title">
+                {filter === 'needs-help' && !query.trim()
+                  ? 'No topics need help right now.'
+                  : 'No topics match your search.'}
+              </p>
+              <p className="muted">Try a different search or switch back to All.</p>
+              <button
+                type="button"
+                className="btn ghost empty-action"
+                onClick={() => { setQuery(''); setFilter('all') }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
 
           <div className="topic-list">
-            {sorted.map((t) => (
+            {visibleTopics.map((t) => (
               <TopicCard
                 key={t.id}
                 topic={t}
