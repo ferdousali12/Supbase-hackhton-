@@ -142,22 +142,55 @@ function TopicForm({ onCreated }) {
   )
 }
 
-function TopicCard({ topic, meTooCount, hasMeToo, onMeToo, busy }) {
-  const [copied, setCopied] = useState(false)
-  const copiedTimer = useRef(null)
+function ShareButton({ topicId, topicTitle }) {
+  const [status, setStatus] = useState('idle') // idle | copied | failed
+  const timer = useRef(null)
 
   useEffect(() => {
-    return () => clearTimeout(copiedTimer.current)
+    return () => clearTimeout(timer.current)
   }, [])
 
   async function handleShare() {
-    const didCopy = await copyText(getTopicUrl(topic.id))
-    if (!didCopy) return
-    setCopied(true)
-    clearTimeout(copiedTimer.current)
-    copiedTimer.current = setTimeout(() => setCopied(false), 2000)
+    const didCopy = await copyText(getTopicUrl(topicId))
+    setStatus(didCopy ? 'copied' : 'failed')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setStatus('idle'), 2000)
   }
 
+  const label =
+    status === 'copied' ? 'Link copied' : status === 'failed' ? 'Copy failed' : 'Share'
+
+  return (
+    <button
+      type="button"
+      className={`btn ghost share ${status}`}
+      onClick={handleShare}
+      aria-label={
+        status === 'copied'
+          ? 'Link copied'
+          : status === 'failed'
+            ? 'Could not copy link'
+            : `Copy link to ${topicTitle}`
+      }
+      title={
+        status === 'copied'
+          ? 'Link copied'
+          : status === 'failed'
+            ? 'Could not copy automatically — copy the link from the address bar'
+            : 'Copy link to this topic'
+      }
+    >
+      {status === 'copied' ? (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      )}
+      {label}
+    </button>
+  )
+}
+
+function TopicCard({ topic, meTooCount, hasMeToo, onMeToo, busy }) {
   return (
     <article className="card topic-card">
       <a className="topic-link" href={`#/topic/${encodeURIComponent(topic.id)}`}>
@@ -191,25 +224,7 @@ function TopicCard({ topic, meTooCount, hasMeToo, onMeToo, busy }) {
           Explain it
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </a>
-        <button
-          type="button"
-          className={`btn ghost share ${copied ? 'copied' : ''}`}
-          onClick={handleShare}
-          aria-label={copied ? 'Link copied' : `Copy link to ${topic.title}`}
-          title={copied ? 'Link copied' : 'Copy link to this topic'}
-        >
-          {copied ? (
-            <>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-              Link copied
-            </>
-          ) : (
-            <>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-              Share
-            </>
-          )}
-        </button>
+        <ShareButton topicId={topic.id} topicTitle={topic.title} />
       </div>
     </article>
   )
@@ -337,6 +352,11 @@ function Home() {
     })
   }, [sorted, query, filter, answered])
 
+  const needsHelpCount = useMemo(
+    () => sorted.reduce((n, t) => (answered.has(t.id) ? n : n + 1), 0),
+    [sorted, answered]
+  )
+
   return (
     <main className="page">
       <div className="shell">
@@ -390,6 +410,7 @@ function Home() {
                 aria-pressed={filter === 'needs-help'}
               >
                 Needs help
+                <span className="filter-count" aria-hidden="true">{needsHelpCount}</span>
               </button>
             </div>
           </div>
@@ -504,6 +525,13 @@ function TopicPage({ topicId, onHome }) {
     return () => { supabase.removeChannel(channel) }
   }, [topicId])
 
+  // Keep the browser tab title in sync with the open topic.
+  useEffect(() => {
+    const base = 'Samjha Do — Get help understanding any topic'
+    document.title = topic ? `${topic.title} — Samjha Do` : base
+    return () => { document.title = base }
+  }, [topic])
+
   async function handleMeToo() {
     if (localMeToos.has(topicId) || pendingMeToo) return
     setPendingMeToo(true)
@@ -591,6 +619,7 @@ function TopicPage({ topicId, onHome }) {
                   <span className="me-too-label">{hasMeToo ? 'Me too!' : 'Me too'}</span>
                   <span className="me-too-count">{meTooCount}</span>
                 </button>
+                <ShareButton topicId={topic.id} topicTitle={topic.title} />
                 <span className="muted small">{meTooCount} {meTooCount === 1 ? 'person wants' : 'people want'} this explained</span>
               </div>
             </article>

@@ -27,6 +27,14 @@ VITE_SUPABASE_PUBLISHABLE_KEY=...
 
 `.env.local` is git-ignored. Never use the `service_role` key in this app.
 
+## Database setup
+
+Run `supabase-setup.sql` once in the Supabase Dashboard > SQL Editor to create the
+tables, row-level security policies, and realtime publication.
+
+Optionally run `supabase-seed.sql` to add sample topics, explanations, and "Me too"
+counts for a demo. It only inserts rows, changes no schema, and is safe to re-run.
+
 ## Scripts
 
 ```bash

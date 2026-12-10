@@ -249,6 +249,11 @@
   border-color: #cbe7e0;
   color: #166e5f;
 }
+.btn.share.failed {
+  background: #fdeceb;
+  border-color: #f1c9c4;
+  color: #a3352a;
+}
 
 /* Me too button */
 .btn.me-too {
@@ -355,6 +360,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   min-height: 40px;
   padding: 8px 16px;
   font-family: inherit;
@@ -378,6 +384,21 @@
   outline: 2px solid #e8a89a;
   outline-offset: 2px;
 }
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--brand-dark);
+  background: #fde9e5;
+  border-radius: 999px;
+}
+.filter-tab.active .filter-count { background: var(--brand-pale); }
 
 .topic-list { display: flex; flex-direction: column; gap: 14px; }
 
